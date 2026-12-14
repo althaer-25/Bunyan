@@ -1,0 +1,90 @@
+name: Build Bunyan
+on:
+  workflow_dispatch:
+    inputs:
+      web:
+        description: 'ابنِ نسخة الويب أيضاً (تستهلك مساحة)'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # 1) تنظيف: يحذف كل الملفات الناتجة القديمة وسجلات التشغيل القديمة قبل أي بناء جديد
+      - name: Clean old artifacts and runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/actions/artifacts?per_page=100" --paginate --jq '.artifacts[].id' | while read id; do
+            [ -n "$id" ] && gh api -X DELETE "repos/$REPO/actions/artifacts/$id" >/dev/null || true
+          done
+          gh api "repos/$REPO/actions/runs?per_page=100" --paginate --jq '.workflow_runs[] | select(.id != ${{ github.run_id }}) | .id' | tail -n +4 | while read id; do
+            gh api -X DELETE "repos/$REPO/actions/runs/$id" >/dev/null || true
+          done
+        continue-on-error: true
+
+      - uses: actions/checkout@v4
+      - name: Unzip app
+        run: for z in *.zip; do unzip -q -o "$z"; done
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.7
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.BUNYAN_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.BUNYAN_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.BUNYAN_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BUNYAN_KEY_ALIAS }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "الأسرار الأربعة غير مكتملة في GitHub Secrets - أوقفت البناء حتى لا يُوقَّع بمفتاح مؤقت"
+            exit 1
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/alhariri-release.jks"
+          {
+            echo "BUNYAN_STORE_FILE=$RUNNER_TEMP/alhariri-release.jks"
+            echo "BUNYAN_STORE_PASSWORD=$KS_PASS"
+            echo "BUNYAN_KEY_PASSWORD=$KEY_PASS"
+            echo "BUNYAN_KEY_ALIAS=$KEY_ALIAS"
+          } >> "$GITHUB_ENV"
+      - name: Analyze + build APK
+        working-directory: bunyan
+        run: |
+          flutter pub get
+          flutter analyze || true
+          flutter build apk --release
+      - name: Build web (optional)
+        if: ${{ github.event.inputs.web == 'true' }}
+        working-directory: bunyan
+        run: flutter build web --release --base-href /
+
+      # 2) ملف واحد فقط، ليوم واحد، بلا ضغط إضافي (الـ APK مضغوط أصلاً)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bunyan-apk
+          path: bunyan/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.inputs.web == 'true' }}
+        with:
+          name: bunyan-web
+          path: bunyan/build/web
+          retention-days: 1
