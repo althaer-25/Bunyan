@@ -3,9 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       web:
-        description: 'ابنِ نسخة الويب أيضاً (تستهلك مساحة)'
+        description: 'ابنِ نسخة الويب أيضاً'
         type: boolean
-        default: false
+        default: true
+      flutter:
+        description: 'إصدار Flutter (الأحدث المستقر: 3.50.2، السابق المجرَّب: 3.35.7)'
+        type: string
+        default: '3.50.2'
   push:
     branches: [main]
 
@@ -45,7 +49,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.35.7
+          flutter-version: ${{ github.event.inputs.flutter || '3.50.2' }}
       - name: Prepare signing key
         env:
           KS_B64: ${{ secrets.BUNYAN_KEYSTORE_B64 }}
@@ -70,12 +74,12 @@ jobs:
           flutter pub get
           flutter analyze || true
           flutter build apk --release
-      - name: Build web (optional)
-        if: ${{ github.event.inputs.web == 'true' }}
+      - name: Build web
+        if: ${{ github.event.inputs.web != 'false' }}
         working-directory: bunyan
         run: flutter build web --release --base-href /
 
-      # 2) ملف واحد فقط، ليوم واحد، بلا ضغط إضافي (الـ APK مضغوط أصلاً)
+      # 2) ملفات ليوم واحد فقط (التنظيف التلقائي يحذف ما قبلها)
       - uses: actions/upload-artifact@v4
         with:
           name: bunyan-apk
@@ -83,8 +87,9 @@ jobs:
           retention-days: 1
           compression-level: 0
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event.inputs.web == 'true' }}
+        if: ${{ github.event.inputs.web != 'false' }}
         with:
           name: bunyan-web
           path: bunyan/build/web
           retention-days: 1
+
