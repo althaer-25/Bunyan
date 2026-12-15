@@ -9,7 +9,7 @@ on:
       flutter:
         description: 'إصدار Flutter (الأحدث المستقر: 3.50.2، السابق المجرَّب: 3.35.7)'
         type: string
-        default: '3.50.2'
+        default: '3.35.7'
   push:
     branches: [main]
 
@@ -49,7 +49,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: ${{ github.event.inputs.flutter || '3.50.2' }}
+          flutter-version: ${{ github.event.inputs.flutter || '3.35.7' }}
       - name: Prepare signing key
         env:
           KS_B64: ${{ secrets.BUNYAN_KEYSTORE_B64 }}
