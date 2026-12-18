@@ -87,6 +87,21 @@ jobs:
         run: flutter build web --release --base-href /
 
       # 2) ملفات ليوم واحد فقط (التنظيف التلقائي يحذف ما قبلها)
+      # نشر تلقائي لأحدث نسخة على مستودع عام للتحميل (يعمل فقط إذا أُضيف السر RELEASES_TOKEN)
+      - name: Publish latest APK (public releases repo)
+        if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          REL_REPO: ${{ vars.RELEASES_REPO || 'althaer-25/bunyan-app' }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN غير موجود - تخطّيت النشر"; exit 0; fi
+          VER=$(grep '^version:' bunyan/pubspec.yaml | sed 's/version: *//; s/+/-/')
+          cp bunyan/build/app/outputs/flutter-apk/app-release.apk bunyan.apk
+          gh release create "v$VER" bunyan.apk --repo "$REL_REPO" --title "Bunyan $VER" --notes "Bunyan $VER" --latest || gh release upload "v$VER" bunyan.apk --repo "$REL_REPO" --clobber
+          # نُبقي آخر 5 إصدارات فقط
+          gh release list --repo "$REL_REPO" --limit 100 --json tagName --jq '.[5:][].tagName' | while read t; do [ -n "$t" ] && gh release delete "$t" --repo "$REL_REPO" --cleanup-tag -y || true; done
+        continue-on-error: true
+
       - uses: actions/upload-artifact@v4
         with:
           name: bunyan-apk
